@@ -1,14 +1,35 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
-import Home from './pages/Home.vue'
+import Layout from './components/Layout.vue'
 
 const router = createRouter({
   history: createWebHashHistory(),
   routes: [
-    { path: '/', name: 'home', component: Home },
     {
-      path: '/plugin/:id',
-      name: 'plugin',
-      component: () => import('./pages/PluginView.vue')
+      path: '/',
+      component: Layout,
+      children: [
+        { path: '', redirect: '/toolbox' },
+        {
+          path: 'toolbox',
+          name: 'toolbox',
+          component: () => import('./pages/Toolbox.vue')
+        },
+        {
+          path: 'toolbox/:id',
+          name: 'plugin',
+          component: () => import('./pages/PluginView.vue')
+        },
+        {
+          path: 'others',
+          name: 'others',
+          component: () => import('./pages/Others.vue')
+        },
+        {
+          path: 'settings',
+          name: 'settings',
+          component: () => import('./pages/Settings.vue')
+        }
+      ]
     }
   ]
 })

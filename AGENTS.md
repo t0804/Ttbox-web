@@ -32,20 +32,27 @@ Ttbox 是一个跨平台桌面工具箱应用，基于插件架构，未来会�
 │   └── preload/index.ts # 预加载脚本，暴露少量 API
 ├── src/                # 共享的 Vue 应用代码
 │   ├── components/     # 通用组件
+│   │   └── Layout.vue  # 左右分栏布局（侧边栏导航 + 内容区）
 │   ├── pages/          # 页面组件
+│   │   ├── Toolbox.vue     # 工具箱页（插件网格）
+│   │   ├── PluginView.vue  # 插件详情页
+│   │   ├── Others.vue      # 其他（占位）
+│   │   └── Settings.vue    # 设置（占位）
 │   ├── plugins/        # 插件注册和工具函数
+│   ├── utils/          # 工具函数
 │   ├── router.ts       # 路由配置
 │   ├── main.ts         # 应用入口
 │   └── styles.css      # 全局样式
 ├── electron.vite.config.ts  # Electron 构建配置
+├── vite.config.ts      # Web 构建配置
 ├── index.html          # HTML 入口
 └── package.json
 ```
 
 ## 当前状态
 
-- 基础框架搭建完成，有 Home 页和插件详情页
-- 已注册一个插件：JSON 格式化工具
+- 左右分栏布局已完成（工具箱/其他/设置三个导航项）
+- 已注册 9 个插件：JSON格式化、Base64/URL编解码、计算器、哈希计算、二维码生成、正则测试器、文本对比、时间戳转换、颜色选择器
 - 插件系统已实现基础的注册和路由跳转
 - Web 端构建配置已完成，可通过 `pnpm dev:web` 启动
 
@@ -82,9 +89,16 @@ pnpm preview:web  # 预览 Web 构建结果
 - 使用 CSS 变量定义主题色（`--primary`、`--surface`、`--border` 等）
 - 组件样式使用 `<style scoped>`
 
+### 页面结构
+
+- `Layout.vue` 左右分栏：左侧导航（180px）+ 右侧内容区
+- 路由嵌套在 Layout 下，导航项通过 `useRoute().path` 判断高亮
+- 新增导航分类：在 `navItems` 数组添加一项 + 新建页面 + 在 `router.ts` 添加路由
+
 ## 待办事项
 
 - [x] 添加标准 Vite 配置支持 web 构建
+- [x] 重构为左右分栏布局
 - [ ] 路由适配 web 端（hash → history）
 - [ ] 补充更多工具插件
 - [ ] 实现插件的动态加载
