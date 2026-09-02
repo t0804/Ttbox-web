@@ -18,6 +18,8 @@ import RegexTester from '../pages/RegexTester.vue'
 import TextDiff from '../pages/TextDiff.vue'
 import TimestampConverter from '../pages/TimestampConverter.vue'
 import ColorPicker from '../pages/ColorPicker.vue'
+import TextStats from '../pages/TextStats.vue'
+import JwtDecoder from '../pages/JwtDecoder.vue'
 
 export const plugins: Plugin[] = [
   {
@@ -91,5 +93,21 @@ export const plugins: Plugin[] = [
     icon: '🎨',
     description: '取色、HEX/RGB/HSL 转换',
     component: ColorPicker
+  },
+  {
+    id: 'text-stats',
+    name: '文本统计',
+    version: '1.0.0',
+    icon: '📊',
+    description: '字数、行数、中英文统计',
+    component: TextStats
+  },
+  {
+    id: 'jwt-decoder',
+    name: 'JWT 解码器',
+    version: '1.0.0',
+    icon: '🔑',
+    description: '解码 JWT Token 查看 Header/Payload',
+    component: JwtDecoder
   }
 ]
