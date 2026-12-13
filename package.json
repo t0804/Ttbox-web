@@ -35,8 +35,8 @@
       "output": "release"
     },
     "files": [
-      "dist/**/*",
-      "dist-electron/**/*"
+      "out/**/*",
+      "!out/**/*.tsbuildinfo"
     ],
     "win": {
       "target": [
