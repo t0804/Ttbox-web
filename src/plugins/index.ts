@@ -20,6 +20,7 @@ import TimestampConverter from '../pages/TimestampConverter.vue'
 import ColorPicker from '../pages/ColorPicker.vue'
 import TextStats from '../pages/TextStats.vue'
 import JwtDecoder from '../pages/JwtDecoder.vue'
+import LivePhoto from '../pages/LivePhoto.vue'
 
 export const plugins: Plugin[] = [
   {
@@ -109,5 +110,13 @@ export const plugins: Plugin[] = [
     icon: '🔑',
     description: '解码 JWT Token 查看 Header/Payload',
     component: JwtDecoder
+  },
+  {
+    id: 'live-photo',
+    name: '视频转 Live 图',
+    version: '1.0.0',
+    icon: '🎞️',
+    description: '视频片段转 iPhone 实况照片（JPG+MOV）',
+    component: LivePhoto
   }
 ]

@@ -30,4 +30,13 @@ button, input, textarea, select {
   user-select: text;
 }
 
+/* 代码块允许鼠标拖选复制（否则会被 body 的 user-select: none 拦住） */
+pre,
+code,
+pre *,
+code * {
+  user-select: text;
+  -webkit-app-region: no-drag;
+}
+
 a { color: var(--primary); text-decoration: none; }

@@ -1,18 +1,26 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
+import { sessionRole } from '../utils/session'
 
 const router = useRouter()
 const route = useRoute()
 
-const navItems = [
+const allNavItems = [
   { id: 'toolbox', label: '工具箱', icon: '🧰', route: '/toolbox' },
+  { id: 'code-library', label: '代码库', icon: '📚', route: '/code-library' },
   { id: 'others', label: '其他', icon: '📦', route: '/others' },
   { id: 'settings', label: '设置', icon: '⚙️', route: '/settings' }
 ]
 
+// 游客只看到代码库；管理员看到完整导航
+const navItems = computed(() =>
+  sessionRole.value === 'owner' ? allNavItems : allNavItems.filter((item) => item.id === 'code-library')
+)
+
 const activeNav = computed(() => {
   const path = route.path
+  if (path.startsWith('/code-library')) return 'code-library'
   if (path.startsWith('/toolbox')) return 'toolbox'
   if (path.startsWith('/others')) return 'others'
   if (path.startsWith('/settings')) return 'settings'
@@ -117,6 +125,9 @@ const navigate = (routePath: string) => {
 
 .content {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
   padding: 24px;
 }
