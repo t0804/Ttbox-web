@@ -3,7 +3,6 @@ const DEFAULT_BASE = (
 ).replace(/\/+$/, '')
 
 const BASE_STORAGE_KEY = 'ttbox_api_base'
-const KEY_STORAGE_KEY = 'ttbox_api_key'
 const TOKEN_STORAGE_KEY = 'ttbox_admin_token'
 
 export class ApiError extends Error {
@@ -16,27 +15,33 @@ export class ApiError extends Error {
   }
 }
 
-/** 当前后端地址：优先取设置页保存的值，否则用构建时的 VITE_API_BASE / 默认值。 */
+/** 构建时的默认后端地址（VITE_API_BASE）或本地开发默认值。 */
+export function getDefaultApiBase(): string {
+  return DEFAULT_BASE
+}
+
+export function normalizeApiBase(value: string): string {
+  return value.trim().replace(/\/+$/, '')
+}
+
+/** 当前后端地址：优先取管理后台保存的值，否则用构建时的 VITE_API_BASE / 默认值。 */
 export function getApiBase(): string {
   const stored = localStorage.getItem(BASE_STORAGE_KEY)?.trim()
   return (stored || DEFAULT_BASE).replace(/\/+$/, '')
 }
 
 export function setApiBase(value: string): void {
-  const trimmed = value.trim()
-  if (trimmed) localStorage.setItem(BASE_STORAGE_KEY, trimmed)
+  const normalized = normalizeApiBase(value)
+  if (normalized) localStorage.setItem(BASE_STORAGE_KEY, normalized)
   else localStorage.removeItem(BASE_STORAGE_KEY)
 }
 
-/** 当前 API Key：后端设置 TTBOX_API_KEY 时必填，否则可以留空。 */
-export function getApiKey(): string {
-  return localStorage.getItem(KEY_STORAGE_KEY)?.trim() || ''
-}
-
-export function setApiKey(value: string): void {
-  const trimmed = value.trim()
-  if (trimmed) localStorage.setItem(KEY_STORAGE_KEY, trimmed)
-  else localStorage.removeItem(KEY_STORAGE_KEY)
+/** 测试指定后端地址（留空用默认地址）的健康检查。 */
+export async function testApiConnection(base: string): Promise<{ service?: string; version?: string }> {
+  const target = normalizeApiBase(base) || DEFAULT_BASE
+  const response = await fetch(`${target}/api/health`)
+  if (!response.ok) throw new ApiError(`HTTP ${response.status}`, response.status)
+  return (await response.json()) as { service?: string; version?: string }
 }
 
 /** 管理员登录后拿到的会话令牌。 */
@@ -86,11 +91,9 @@ export async function fetchRole(): Promise<'owner' | 'guest'> {
   }
 }
 
-/** 统一请求：自动拼接后端地址并带上 X-API-Key。 */
+/** 统一请求：自动拼接后端地址并带上管理员会话令牌。 */
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers)
-  const key = getApiKey()
-  if (key) headers.set('X-API-Key', key)
   const token = getAdminToken()
   if (token) headers.set('Authorization', `Bearer ${token}`)
   const url = `${getApiBase()}${path.startsWith('/') ? path : `/${path}`}`

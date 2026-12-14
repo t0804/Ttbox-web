@@ -1,14 +1,21 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import {
   adminLogin,
   adminLogout,
   ApiError,
   apiFetch,
   apiJson,
-  describeApiError
+  describeApiError,
+  getApiBase,
+  getDefaultApiBase,
+  normalizeApiBase,
+  setApiBase,
+  testApiConnection
 } from '../utils/api'
 import { ensureRole, setSessionRole } from '../utils/session'
+import { plugins } from '../plugins'
+import { hiddenToolIds, loadToolVisibility, saveHiddenToolIds } from '../utils/tools'
 
 interface Snippet {
   id: number
@@ -61,6 +68,25 @@ const saving = ref(false)
 const notice = ref('')
 const error = ref('')
 
+type AdminTab = 'snippets' | 'tools' | 'backend'
+const activeTab = ref<AdminTab>('snippets')
+const toolVisible = reactive<Record<string, boolean>>({})
+const toolsLoading = ref(false)
+const toolsSaving = ref(false)
+const toolsLoaded = ref(false)
+const toolsNotice = ref('')
+const toolsError = ref('')
+
+const defaultApiBase = getDefaultApiBase()
+const apiBase = ref(getApiBase())
+const apiTesting = ref(false)
+const apiNotice = ref('')
+const apiError = ref('')
+
+const visibleToolCount = computed(
+  () => plugins.filter((plugin) => toolVisible[plugin.id]).length
+)
+
 const form = reactive({
   title: '',
   language: 'python',
@@ -111,6 +137,13 @@ function logout() {
   snippets.value = []
   selectedId.value = null
   resetForm()
+  activeTab.value = 'snippets'
+  toolsLoaded.value = false
+  toolsNotice.value = ''
+  toolsError.value = ''
+  apiNotice.value = ''
+  apiError.value = ''
+  for (const plugin of plugins) toolVisible[plugin.id] = true
 }
 
 async function loadList() {
@@ -234,6 +267,93 @@ async function exportAll() {
   }
 }
 
+function switchTab(tab: AdminTab) {
+  activeTab.value = tab
+  if (tab === 'tools' && !toolsLoaded.value && !toolsLoading.value) void loadTools()
+  if (tab === 'backend') {
+    apiBase.value = getApiBase()
+    apiNotice.value = ''
+    apiError.value = ''
+  }
+}
+
+async function loadTools() {
+  toolsLoading.value = true
+  toolsError.value = ''
+  toolsNotice.value = ''
+  try {
+    await loadToolVisibility(true)
+    for (const plugin of plugins) {
+      toolVisible[plugin.id] = !hiddenToolIds.value.has(plugin.id)
+    }
+    toolsLoaded.value = true
+  } catch (e) {
+    toolsError.value = describeApiError(e)
+    toolsLoaded.value = false
+  } finally {
+    toolsLoading.value = false
+  }
+}
+
+function setAllTools(visible: boolean) {
+  for (const plugin of plugins) toolVisible[plugin.id] = visible
+  toolsNotice.value = ''
+  toolsError.value = ''
+}
+
+async function saveTools() {
+  toolsSaving.value = true
+  toolsNotice.value = ''
+  toolsError.value = ''
+  try {
+    const knownIds = new Set(plugins.map((plugin) => plugin.id))
+    // 保留快照里属于其他版本插件的隐藏项，避免覆盖丢失
+    const extraHidden = [...hiddenToolIds.value].filter((id) => !knownIds.has(id))
+    const hidden = plugins
+      .filter((plugin) => !toolVisible[plugin.id])
+      .map((plugin) => plugin.id)
+    await saveHiddenToolIds([...extraHidden, ...hidden])
+    toolsNotice.value = '✅ 可见性已保存'
+  } catch (e) {
+    toolsError.value = describeApiError(e)
+  } finally {
+    toolsSaving.value = false
+  }
+}
+
+function saveApiBaseSetting() {
+  const previous = getApiBase()
+  setApiBase(apiBase.value)
+  apiBase.value = getApiBase()
+  apiError.value = ''
+  apiNotice.value =
+    apiBase.value !== previous
+      ? '✅ 已保存到本机；切换后端后如当前登录失效，请退出后重新登录'
+      : '✅ 已保存到本机'
+}
+
+function resetApiBaseSetting() {
+  setApiBase('')
+  apiBase.value = getApiBase()
+  apiError.value = ''
+  apiNotice.value = '✅ 已恢复默认地址'
+}
+
+async function testBackendConnection() {
+  apiTesting.value = true
+  apiNotice.value = ''
+  apiError.value = ''
+  const target = normalizeApiBase(apiBase.value) || defaultApiBase
+  try {
+    const data = await testApiConnection(apiBase.value)
+    apiNotice.value = `✅ 连接成功：${data.service || '后端'} v${data.version || '?'}（${target}）`
+  } catch (e) {
+    apiError.value = `❌ 连接失败：${(e as Error).message}`
+  } finally {
+    apiTesting.value = false
+  }
+}
+
 function formatDate(value: string): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return ''
@@ -277,66 +397,178 @@ onMounted(checkRole)
         ⚠️ 后端还没有设置管理员密码，写接口当前处于开放状态。请在 backend 目录运行
         <code>python scripts/set_password.py</code>，然后重启服务。
       </div>
-      <div class="toolbar">
-        <span class="stats">共 {{ snippets.length }} 条片段</span>
-        <div class="toolbar-actions">
-          <button class="btn" @click="exportAll">导出 JSON</button>
-          <button class="btn btn-primary" @click="resetForm">＋ 新建片段</button>
-        </div>
+      <div class="tabs">
+        <button
+          class="tab"
+          :class="{ active: activeTab === 'snippets' }"
+          @click="switchTab('snippets')"
+        >
+          代码片段
+        </button>
+        <button
+          class="tab"
+          :class="{ active: activeTab === 'tools' }"
+          @click="switchTab('tools')"
+        >
+          工具箱可见性
+        </button>
+        <button
+          class="tab"
+          :class="{ active: activeTab === 'backend' }"
+          @click="switchTab('backend')"
+        >
+          后端设置
+        </button>
       </div>
 
-      <div class="admin-body">
-        <aside class="list">
-          <div v-if="loading" class="empty">加载中…</div>
-          <div v-else-if="!snippets.length" class="empty">还没有片段，点右上角新建</div>
-          <ul v-else>
-            <li
-              v-for="item in snippets"
-              :key="item.id"
-              class="item"
-              :class="{ active: item.id === selectedId }"
-              @click="select(item)"
-            >
-              <span class="item-title">{{ item.title }}</span>
-              <span class="item-meta">{{ item.language }} · {{ formatDate(item.updated_at) }}</span>
-            </li>
-          </ul>
-        </aside>
-
-        <section class="editor">
-          <div class="row title-row">
-            <input v-model="form.title" class="input title-input" type="text" placeholder="片段标题" />
-            <label class="checkbox"><input v-model="form.favorite" type="checkbox" /> 收藏</label>
+      <template v-if="activeTab === 'snippets'">
+        <div class="toolbar">
+          <span class="stats">共 {{ snippets.length }} 条片段</span>
+          <div class="toolbar-actions">
+            <button class="btn" @click="exportAll">导出 JSON</button>
+            <button class="btn btn-primary" @click="resetForm">＋ 新建片段</button>
           </div>
+        </div>
 
-          <div class="row">
-            <label class="field">
-              <span class="label">语言</span>
-              <select v-model="form.language" class="input language">
-                <option v-for="option in LANGUAGES" :key="option.value" :value="option.value">
-                  {{ option.label }}
-                </option>
-              </select>
-            </label>
-            <label class="field grow">
-              <span class="label">标签</span>
-              <input v-model="form.tags" class="input" type="text" placeholder="逗号分隔，如：算法, 排序" />
-            </label>
-          </div>
+        <div class="admin-body">
+          <aside class="list">
+            <div v-if="loading" class="empty">加载中…</div>
+            <div v-else-if="!snippets.length" class="empty">还没有片段，点右上角新建</div>
+            <ul v-else>
+              <li
+                v-for="item in snippets"
+                :key="item.id"
+                class="item"
+                :class="{ active: item.id === selectedId }"
+                @click="select(item)"
+              >
+                <span class="item-title">{{ item.title }}</span>
+                <span class="item-meta">{{ item.language }} · {{ formatDate(item.updated_at) }}</span>
+              </li>
+            </ul>
+          </aside>
 
-          <textarea v-model="form.code" class="code-input" placeholder="代码内容" spellcheck="false"></textarea>
-          <input v-model="form.description" class="input" type="text" placeholder="备注（可选）" />
+          <section class="editor">
+            <div class="row title-row">
+              <input v-model="form.title" class="input title-input" type="text" placeholder="片段标题" />
+              <label class="checkbox"><input v-model="form.favorite" type="checkbox" /> 收藏</label>
+            </div>
 
-          <div class="row actions-row">
-            <button class="btn btn-primary" :disabled="saving" @click="save">
-              {{ saving ? '保存中…' : '保存' }}
+            <div class="row">
+              <label class="field">
+                <span class="label">语言</span>
+                <select v-model="form.language" class="input language">
+                  <option v-for="option in LANGUAGES" :key="option.value" :value="option.value">
+                    {{ option.label }}
+                  </option>
+                </select>
+              </label>
+              <label class="field grow">
+                <span class="label">标签</span>
+                <input v-model="form.tags" class="input" type="text" placeholder="逗号分隔，如：算法, 排序" />
+              </label>
+            </div>
+
+            <textarea v-model="form.code" class="code-input" placeholder="代码内容" spellcheck="false"></textarea>
+            <input v-model="form.description" class="input" type="text" placeholder="备注（可选）" />
+
+            <div class="row actions-row">
+              <button class="btn btn-primary" :disabled="saving" @click="save">
+                {{ saving ? '保存中…' : '保存' }}
+              </button>
+              <button class="btn danger" :disabled="selectedId === null" @click="remove">删除</button>
+              <span v-if="notice" class="status">{{ notice }}</span>
+              <span v-if="error" class="status error">{{ error }}</span>
+            </div>
+          </section>
+        </div>
+      </template>
+
+      <template v-else-if="activeTab === 'tools'">
+        <div class="toolbar">
+          <span class="stats">
+            显示 {{ visibleToolCount }} / {{ plugins.length }} 个工具（保存后对所有用户生效）
+          </span>
+          <div class="toolbar-actions">
+            <button class="btn" :disabled="toolsLoading" @click="loadTools">刷新</button>
+            <button class="btn" :disabled="!toolsLoaded || toolsLoading" @click="setAllTools(true)">
+              全部显示
             </button>
-            <button class="btn danger" :disabled="selectedId === null" @click="remove">删除</button>
-            <span v-if="notice" class="status">{{ notice }}</span>
-            <span v-if="error" class="status error">{{ error }}</span>
+            <button class="btn" :disabled="!toolsLoaded || toolsLoading" @click="setAllTools(false)">
+              全部隐藏
+            </button>
+            <button
+              class="btn btn-primary"
+              :disabled="!toolsLoaded || toolsSaving"
+              @click="saveTools"
+            >
+              {{ toolsSaving ? '保存中…' : '保存' }}
+            </button>
+          </div>
+        </div>
+
+        <section class="tool-panel">
+          <div v-if="toolsLoading" class="empty">加载中…</div>
+          <div v-else-if="!toolsLoaded" class="empty">
+            <p>{{ toolsError || '加载失败' }}</p>
+            <button class="btn" @click="loadTools">重试</button>
+          </div>
+          <template v-else>
+            <div
+              v-for="plugin in plugins"
+              :key="plugin.id"
+              class="tool-row"
+              :class="{ off: !toolVisible[plugin.id] }"
+            >
+              <span class="tool-icon">{{ plugin.icon }}</span>
+              <div class="tool-info">
+                <div class="tool-name">{{ plugin.name }}</div>
+                <div class="tool-desc">{{ plugin.description }} · {{ plugin.id }}</div>
+              </div>
+              <label class="tool-toggle">
+                <input v-model="toolVisible[plugin.id]" type="checkbox" />
+                <span>{{ toolVisible[plugin.id] ? '可见' : '已隐藏' }}</span>
+              </label>
+            </div>
+          </template>
+          <div v-if="toolsLoaded" class="tool-status">
+            <span v-if="toolsNotice" class="status">{{ toolsNotice }}</span>
+            <span v-if="toolsError" class="status error">{{ toolsError }}</span>
           </div>
         </section>
-      </div>
+      </template>
+
+      <template v-else>
+        <section class="settings-panel">
+          <p class="panel-hint">
+            前端通过这个地址访问代码库、工具箱可见性和 Live Photo 后端。留空使用默认地址
+            <code>{{ defaultApiBase }}</code>。设置保存在当前浏览器，只影响这台设备的当前站点。
+          </p>
+          <label class="api-field">
+            <span class="field-label">API 地址</span>
+            <input
+              v-model="apiBase"
+              class="input api-input"
+              type="text"
+              :placeholder="defaultApiBase"
+              spellcheck="false"
+            />
+          </label>
+          <div class="row actions-row">
+            <button class="btn btn-primary" @click="saveApiBaseSetting">保存</button>
+            <button class="btn" :disabled="apiTesting" @click="testBackendConnection">
+              {{ apiTesting ? '测试中…' : '测试连接' }}
+            </button>
+            <button class="btn" @click="resetApiBaseSetting">恢复默认</button>
+            <span v-if="apiNotice" class="status">{{ apiNotice }}</span>
+            <span v-if="apiError" class="status error">{{ apiError }}</span>
+          </div>
+          <p class="panel-hint small">
+            管理员登录令牌由当前后端签发，切换后端后如果登录失效，请退出后重新登录。
+            部署到公网时请使用 HTTPS。
+          </p>
+        </section>
+      </template>
     </main>
   </div>
 </template>
@@ -469,6 +701,7 @@ onMounted(checkRole)
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
 }
 
@@ -479,7 +712,148 @@ onMounted(checkRole)
 
 .toolbar-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.tab {
+  padding: 8px 16px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--text);
+}
+
+.tab.active {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+  font-weight: 600;
+}
+
+.tool-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 4px 16px;
+  display: flex;
+  flex-direction: column;
+}
+
+.tool-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tool-row.off .tool-icon,
+.tool-row.off .tool-info {
+  opacity: 0.5;
+}
+
+.tool-icon {
+  font-size: 24px;
+  flex-shrink: 0;
+}
+
+.tool-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.tool-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.tool-desc {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tool-status {
+  padding: 10px 4px;
+  min-height: 20px;
+}
+
+.settings-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.panel-hint {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text-secondary);
+}
+
+.panel-hint.small {
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.panel-hint code {
+  padding: 1px 5px;
+  background: var(--bg);
+  border-radius: 4px;
+  font-family: 'Cascadia Code', 'Fira Code', monospace;
+}
+
+.api-field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.field-label {
+  width: 72px;
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.api-input {
+  max-width: 520px;
 }
 
 .admin-body {
@@ -706,6 +1080,10 @@ onMounted(checkRole)
 
   .code-input {
     min-height: 240px;
+  }
+
+  .settings-panel {
+    overflow: visible;
   }
 }
 </style>

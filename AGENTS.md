@@ -40,9 +40,9 @@ Ttbox 是一个跨平台桌面工具箱应用，基于插件架构，未来会�
 │   │   ├── Admin.vue       # 管理后台（/admin，密码登录）
 │   │   ├── LivePhoto.vue   # 视频转 Live 图
 │   │   ├── Others.vue      # 其他（占位）
-│   │   └── Settings.vue    # 设置（后端地址）
+│   │   └── Settings.vue    # 设置（目前仅主题占位）
 │   ├── plugins/        # 插件注册和工具函数
-│   ├── utils/          # 工具函数（api.ts 后端请求、highlight.ts 语法高亮）
+│   ├── utils/          # 工具函数（api.ts 后端请求、session.ts 登录角色、tools.ts 工具可见性、highlight.ts 语法高亮）
 │   ├── router.ts       # 路由配置
 │   ├── main.ts         # 应用入口
 │   └── styles.css      # 全局样式
@@ -62,10 +62,11 @@ Ttbox 是一个跨平台桌面工具箱应用，基于插件架构，未来会�
 - 二维码插件为真实可扫码实现（字节模式、纠错等级 M、版本 1-40），编码逻辑在 `src/plugins/qr-encode.ts`，已用 OpenCV 扫码验证
 - 视频转 Live 图依赖独立 Python 后端（`../Ttbox-backend`），导出单个 `.livp` 文件（内含 HEIC 静帧 + MOV，Photos 导入后按 ContentIdentifier 自动配对）；后端地址通过 `VITE_API_BASE` 配置，默认 `http://127.0.0.1:8000`
 - 代码库是独立导航页（`/code-library`，不是插件）：IDE 风格只读浏览，左侧按语言分组的文件树，右侧行号 + 语法高亮的只读代码（可鼠标拖选复制）；支持标签云快捷筛选、语言筛选、收藏筛选
-- 管理后台在 `/admin`（不在侧边栏）：密码登录后新增/修改/删除/导出代码片段；未登录只能浏览公开内容
+- 管理后台在 `/admin`（不在侧边栏）：密码登录后分「代码片段」「工具箱可见性」「后端设置」三个标签，可新增/修改/删除/导出代码片段、开关每个工具是否在工具箱显示，以及配置后端 API 地址；未登录只能浏览公开内容
+- 工具箱可见性由后端配置驱动：`src/utils/tools.ts` 拉取 `/api/tools/visibility` 的隐藏 id 列表并缓存，Toolbox 过滤隐藏工具，PluginView 直接访问隐藏工具会提示已隐藏；后端不可达时降级为全部可见
 - 游客导航只显示「代码库」，路由守卫会把 `/toolbox`、`/settings` 等重定向到 `/code-library`；管理员登录后恢复完整导航
-- 设置页已实现：配置后端地址；管理员登录在 `/admin`，不需要在前端保存 owner 密码
-- 后端请求统一走 `src/utils/api.ts` 的 `apiFetch` / `apiJson`，自动拼接地址；管理员登录后自动附带 `Authorization: Bearer`，也兼容 `X-API-Key`
+- 设置页目前只保留「主题」占位（浅色主题，暗色主题待实现）；后端地址配置已移到管理后台「后端设置」标签，地址保存在当前浏览器 `localStorage`，只影响当前设备
+- 后端请求统一走 `src/utils/api.ts` 的 `apiFetch` / `apiJson`，自动拼接地址；管理员登录后自动附带 `Authorization: Bearer`；API Key 输入与前端 `X-API-Key` 发送逻辑已移除
 
 ## 构建命令
 
@@ -143,7 +144,7 @@ pnpm preview:web  # 预览 Web 构建结果
 - 前端（本仓库）：Vue 3 + Electron，纯前端应用
 - 后端（独立仓库）：Python，独立项目，独立部署
 - 后端仓库路径：`D:\python_project\vibecoding\Ttbox-backend`（FastAPI + PyAV + SQLite）
-- 前端通过 API 地址配置连接后端，部署时通过 `.env.production` 切换；开发默认 `http://127.0.0.1:8000`
+- 前端默认用 `VITE_API_BASE`（开发默认 `http://127.0.0.1:8000`）连接后端；部署时通过 `.env.production` 切换；运行时可在管理后台「后端设置」覆盖当前浏览器使用的地址
 - 数据存储：后端 SQLite（`Ttbox-backend/data/ttbox.db`），代码库等数据都在这里
 - 权限：游客只读（代码库）；管理员在 `/admin` 用密码登录后拿到会话令牌，写操作才被后端接受
 - 管理后台密码只存在后端环境变量（`TTBOX_ADMIN_PASSWORD` / `_HASH`），绝不打包进前端
@@ -172,7 +173,7 @@ pnpm preview:web  # 预览 Web 构建结果
 - `electron-vite` 的构建产物在 `out/`（`out/main`、`out/preload`、`out/renderer`），不是 `dist/`；`package.json` 的 `build.files` 必须指向 `out/**/*`，否则打出的安装包缺少应用代码
 - Windows 图标位于 `resources/icon.ico`，由 `build.win.icon` 引用
 - 视频转 Live 图插件依赖后端服务，使用前先在 `Ttbox-backend` 启动 `uvicorn app.main:app --port 8000`，否则页面提示无法连接
-- 调用后端统一用 `src/utils/api.ts` 的 `apiFetch` / `apiJson`，不要直接 `fetch`，否则会漏掉 API 地址、登录令牌和 `X-API-Key`
+- 调用后端统一用 `src/utils/api.ts` 的 `apiFetch` / `apiJson`，不要直接 `fetch`，否则会漏掉 API 地址和登录令牌
 - 公网部署必须使用 HTTPS：管理员密码/会话令牌走请求头，明文 HTTP 会被截获
 - 管理后台 `/admin` 只给 owner 使用；公开端/桌面端后续用构建开关排除管理路由
 - 后端管理员密码用 `Ttbox-backend/scripts/set_password.py` 写入 `.env`；`.env` 不提交，仓库只保留 `.env.example`

@@ -1,23 +1,39 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { plugins } from '../plugins'
+import { hiddenToolIds, loadToolVisibility } from '../utils/tools'
 
 const router = useRouter()
 const searchText = ref('')
+const loading = ref(true)
+const loadFailed = ref(false)
 
-const filteredPlugins = () => {
-  if (!searchText.value) return plugins
+const visiblePlugins = computed(() => plugins.filter((p) => !hiddenToolIds.value.has(p.id)))
+
+const filteredPlugins = computed(() => {
+  if (!searchText.value) return visiblePlugins.value
   const q = searchText.value.toLowerCase()
-  return plugins.filter(p =>
+  return visiblePlugins.value.filter(p =>
     p.name.toLowerCase().includes(q) ||
     p.description.toLowerCase().includes(q)
   )
-}
+})
 
 const goToPlugin = (id: string) => {
   router.push({ name: 'plugin', params: { id } })
 }
+
+onMounted(async () => {
+  try {
+    await loadToolVisibility()
+  } catch {
+    // 后端不可达时按全部可见展示，避免整个工具箱无法使用
+    loadFailed.value = true
+  } finally {
+    loading.value = false
+  }
+})
 </script>
 
 <template>
@@ -33,9 +49,17 @@ const goToPlugin = (id: string) => {
       />
     </div>
 
-    <div class="plugin-grid">
+    <div v-if="loadFailed" class="hint">
+      无法读取工具可见性配置，已显示全部工具。
+    </div>
+
+    <div v-if="loading" class="empty">加载中…</div>
+    <div v-else-if="!filteredPlugins.length" class="empty">
+      {{ searchText ? '没有匹配的工具' : '暂无可见工具，可在管理后台开启。' }}
+    </div>
+    <div v-else class="plugin-grid">
       <div
-        v-for="plugin in filteredPlugins()"
+        v-for="plugin in filteredPlugins"
         :key="plugin.id"
         class="plugin-card"
         @click="goToPlugin(plugin.id)"
@@ -75,6 +99,19 @@ const goToPlugin = (id: string) => {
 
 .search-input:focus {
   border-color: var(--primary);
+}
+
+.hint {
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.empty {
+  padding: 40px 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-secondary);
 }
 
 .plugin-grid {

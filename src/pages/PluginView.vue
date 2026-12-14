@@ -1,19 +1,35 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { plugins } from '../plugins'
+import { hiddenToolIds, loadToolVisibility } from '../utils/tools'
 
 const route = useRoute()
 const router = useRouter()
 const plugin = computed(() => plugins.find(p => p.id === route.params.id))
+const available = computed(() => !!plugin.value && !hiddenToolIds.value.has(plugin.value.id))
+const loading = ref(true)
 
 const goBack = () => {
   router.push({ name: 'toolbox' })
 }
+
+onMounted(async () => {
+  try {
+    await loadToolVisibility()
+  } catch {
+    // 后端不可达时按全部可见处理
+  } finally {
+    loading.value = false
+  }
+})
 </script>
 
 <template>
-  <div class="plugin-view" v-if="plugin">
+  <div class="not-found" v-if="loading">
+    <p>加载中…</p>
+  </div>
+  <div class="plugin-view" v-else-if="plugin && available">
     <div class="plugin-header">
       <button class="back-btn" @click="goBack">← 返回工具箱</button>
       <span class="plugin-title">{{ plugin.icon }} {{ plugin.name }}</span>
@@ -23,7 +39,7 @@ const goBack = () => {
     </div>
   </div>
   <div v-else class="not-found">
-    <p>插件未找到</p>
+    <p>{{ plugin ? '该工具已被隐藏，可在管理后台重新开启' : '插件未找到' }}</p>
     <button class="back-btn" @click="goBack">← 返回工具箱</button>
   </div>
 </template>
